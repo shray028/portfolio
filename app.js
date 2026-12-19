@@ -1556,6 +1556,140 @@
      ---------------------------------------------------------- */
   const PROJECTS = [
     {
+      id: 'llm-continued-pretraining',
+      category: 'ai',
+      title: 'Domain-Adapting an LLM: Continued Pretraining + QLoRA on AWS Docs',
+      summary: 'Taught a small open LLM (Qwen2.5-1.5B) to troubleshoot AWS. I built a layout-aware pipeline that turns 14 official AWS PDF guides into 9.26 M clean tokens, ran full-parameter continued pretraining on one L40S GPU, generated 1,671 instruction pairs with a teacher LLM, and fine-tuned a 4-bit QLoRA adapter. Domain perplexity fell 21% with no forgetting of general knowledge, and the tuned model went from inventing procedures to short, correct, grounded answers.',
+      image: 'Projects/LLM-Continued-Pretraining/overview.png',
+      imageAlt: 'Pipeline from 14 AWS guides through continued pretraining, a teacher LLM and QLoRA fine-tuning, with a base-model answer that invents an Elastic IP procedure next to the tuned answer pointing to NAT gateways.',
+      github: 'https://github.com/shray028/continued-pre-training',
+      tags: ['PyTorch', 'Hugging Face', 'Continued Pretraining', 'QLoRA / PEFT', 'bitsandbytes', 'LLM Evaluation'],
+      results: [
+        { value: '−21%', label: 'Domain Perplexity' },
+        { value: '4.6×', label: 'ROUGE-L Gain from QLoRA' },
+        { value: '0.14%', label: 'Weights Trained in SFT' },
+      ],
+      steps: [
+        {
+          title: 'Layout-Aware Corpus from 14 AWS Guides',
+          description: 'Extracted 32,284 PDF pages with PyMuPDF as positioned text blocks, removed headers and footers by position, and rebuilt real topic documents from the PDF bookmarks instead of page breaks. Cleaning (length, structural, repetition, exact and near-duplicate, language filters) took 4,066 documents down to 3,841 and 6.1 M words to 5.5 M.',
+          learnings: [
+            'Pages are a printing artefact: rebuilding documents from bookmarks keeps topics whole, so BOS/EOS markers mark real document boundaries.',
+            'A naive cleaner would have broken domain tokens. Keeping line-end hyphens preserved values such as `us-east-2`, and table cells such as `TCP 22` survived.',
+            'The repetition filter (duplicated paragraphs or characters) had the largest impact, removing giant spec tables that would otherwise dominate the token budget.',
+          ],
+        },
+        {
+          title: 'Tokenisation, Packing and Replay',
+          description: 'Tokenised with the model\'s own Qwen2.5 tokenizer, added BOS/EOS, and packed into 2,048-token sequences: 9.26 M domain tokens, 4,282 training sequences, plus held-out and unseen-guide splits. Mixed in 5% general text (WikiText-103) as replay.',
+          learnings: [
+            'Never train a custom tokenizer for continued pretraining: the embeddings are tied to the original vocabulary.',
+            'A small share of general-text replay is the standard, cheap defence against catastrophic forgetting.',
+            'Holding out an entire guide (AWS Direct Connect) measures generalisation to unseen AWS material, not just memorisation.',
+          ],
+        },
+        {
+          title: 'Full-Parameter Continued Pretraining',
+          description: 'Trained all 1.54 B parameters for one epoch (265 steps, 32,768 tokens per step) with AdamW at LR 2e-5, cosine decay with 5% warm-up, fp32 master weights with bf16 autocast and gradient checkpointing: 36 GiB peak memory and about 22 minutes on one L40S.',
+          learnings: [
+            'A pretrained model should start at loss 2–4; a start near ln(vocab) ≈ 11.9 would mean the weights did not load. Training started at 1.57 and ended at 1.28.',
+            'A low peak LR, warm-up, cosine decay and a single epoch adapt the model to the domain while limiting forgetting.',
+            'Pure-bf16 AdamW can round away 2e-5-sized updates, which is why fp32 master weights matter here.',
+          ],
+        },
+        {
+          title: 'Evaluation: Perplexity and Forgetting',
+          description: 'Held-out AWS perplexity fell from 5.13 to 4.04 (−21%) and the unseen Direct Connect guide from 5.10 to 4.31 (−15%). WikiText-2 perplexity also improved slightly (9.25 → 8.70) and all five general-knowledge prompts stayed correct.',
+          learnings: [
+            'Perplexity on an unseen guide shows the model learned AWS concepts, not just the training pages.',
+            'CPT fixed knowledge (no more invented Elastic IP steps) but not behaviour: the model still kept writing documentation-style text instead of answering.',
+          ],
+        },
+        {
+          title: 'Synthetic Instruction Data with a Teacher LLM',
+          description: 'Used Qwen2.5-3B-Instruct as a local teacher to write factual, procedural and comparative Q&A pairs from passages in the guides\' "Troubleshoot…" sections only, then filtered them with heuristic checks and a manual spot check: 1,671 pairs (1,338 train / 333 eval).',
+          learnings: [
+            'Grounding generation in troubleshooting sections keeps answers tied to documented fixes.',
+            'Checking template diversity (largest template share 16.7%) avoids teaching the model one phrasing.',
+          ],
+        },
+        {
+          title: 'QLoRA Instruction Tuning',
+          description: 'Loaded the CPT checkpoint in 4-bit NF4 with double quantisation (1.05 GiB vs 2.88 GiB in bf16) and trained a LoRA adapter (r = 16, α = 32, q/v projections; 2.18 M weights = 0.14%) with paged AdamW 8-bit. Loss was computed on answer tokens only.',
+          learnings: [
+            'Masking the prompt so only the answer and `<|im_end|>` are trained teaches the model when to stop.',
+            'Answer-token eval loss fell from 2.16 to 1.44, ROUGE-L rose from 0.067 to 0.309, and 100% of answers now stop on their own (from 0%), at 40 words instead of 215.',
+            'CPT adds knowledge, SFT adds behaviour: the two stages solve different problems, which is why LLMs are trained in phases.',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'airline-dataops-pipeline',
+      category: 'ml',
+      title: 'Cloud DataOps Pipeline with REST API Access (Prefect Cloud)',
+      summary: 'Built a scheduled, observable data pipeline on Prefect Cloud for 129,880 airline-satisfaction records. Every two minutes it enforces a data contract, preprocesses the data, runs a full EDA with a baseline model and publishes 13 report artifacts. Everything about the running application (deployments, runs, task runs, logs, artifacts) is readable and triggerable through the Prefect Cloud REST API, tested with a Python client, a 52-test Postman collection and GitHub Actions CI.',
+      image: 'Projects/Airline-DataOps-Pipeline/overview.png',
+      imageAlt: 'Prefect Cloud scheduling a pipeline of Kaggle data, data contract, preprocessing, EDA and monitoring every two minutes, with API status codes and key metrics.',
+      github: 'https://github.com/shray028/Airline-Passenger-Satisfaction-DataOps-Pipeline-on-Prefect-Cloud-with-API-Access',
+      tags: ['Python', 'Prefect', 'REST API', 'Postman', 'GitHub Actions', 'pandas', 'scikit-learn'],
+      results: [
+        { value: '2 min', label: 'Scheduled Interval' },
+        { value: '52/52', label: 'API Tests Passing' },
+        { value: '96.1%', label: 'Baseline Accuracy' },
+      ],
+      steps: [
+        {
+          title: 'Orchestration Design',
+          description: 'Structured the pipeline as a parent flow with two sub-flows (preprocessing and EDA) and 16 tasks, with configuration (paths, schema, thresholds, schedule) kept in one module. Deployed it with an interval schedule so a new run starts every 120 seconds; each run takes about 19 seconds.',
+          learnings: [
+            'Sub-flows give each stage its own state, logs and timing on the dashboard, which makes failures easy to locate.',
+            'Keeping thresholds and the schema in config means the same code can run against a new data drop without edits.',
+          ],
+        },
+        {
+          title: 'Data Contract and Quality Gates',
+          description: 'Before any processing, the pipeline validates the expected columns, allowed categorical values, volume (≥ 100 k rows) and completeness (≤ 5% nulls per column). Hard failures stop the run; warnings are published as a `data-quality-gates` artifact.',
+          learnings: [
+            'Failing fast on a broken contract is cheaper than discovering bad data in a model or a dashboard later.',
+            'Separating hard failures from warnings keeps the schedule running while still surfacing data drift.',
+          ],
+        },
+        {
+          title: 'Preprocessing and EDA',
+          description: 'Produced summary statistics, a missing-value report and median imputation (393 nulls, all in arrival delay), dtype checks, and min-max and z-score normalisation with verification. The EDA covers Pearson and Spearman correlation, chi-square and Cramér\'s V, ANOVA, binning, encoding, random-forest and mutual-information importance, and 14 charts.',
+          learnings: [
+            'Median imputation is robust to the heavy right skew of delay columns, where the mean is pulled up by rare long delays.',
+            'Online boarding, in-flight Wi-Fi, travel class and business travel were the strongest drivers of satisfaction on both importance measures.',
+            'A random-forest baseline reached 96.1% accuracy and 0.994 ROC-AUC on the 25,976-row test split (logistic regression: 87.1%).',
+          ],
+        },
+        {
+          title: 'Observability',
+          description: 'Each run publishes 13 Prefect artifacts (run report, quality gates, statistics, imputation log, correlations, feature importance, model metrics, run history) and writes rotating local logs, so every run can be audited from the dashboard.',
+          learnings: [
+            'A run-history table (duration, rows, missing values, accuracy, status) turns a scheduled job into something you can monitor over time.',
+          ],
+        },
+        {
+          title: 'REST API Access and Testing',
+          description: 'Wrote a Python client and a 14-request Postman collection that read flows, deployment and schedule, run history and counts, task runs, logs and artifacts, and trigger a new run through the API. Credentials come from the Prefect profile or environment, never from code. All 52 Postman tests passed with an average response time under 400 ms.',
+          learnings: [
+            'Testing the error paths matters as much as the happy path: the suite deliberately checks 404 (unknown deployment), 422 (invalid body) and 401 (bad API key).',
+            'Tests assert status code, response time and content, so a silently empty response still fails.',
+          ],
+        },
+        {
+          title: 'CI/CD with GitHub Actions',
+          description: 'Unit tests for the transformation logic run on every push and pull request; on `main`, the workflow then triggers a Prefect Cloud deployment run, and skips that step cleanly when the API secrets are not configured.',
+          learnings: [
+            'Calling task functions through `.fn` lets the logic be tested as plain Python without a Prefect server.',
+            'Guarding the deploy step on secrets keeps forks and pull requests green without leaking credentials.',
+          ],
+        },
+      ],
+    },
+    {
       id: 'bike-sharing',
       category: 'ml',
       title: 'End to End Machine Learning Pipeline from Scratch',
@@ -1998,7 +2132,7 @@
       image: 'Projects/Autonomous-Drone-Rescue/overview.png',
       imageAlt: 'Illustrated 5 by 5 drone rescue grid with two targets, a charging station, blocked and danger cells, battery status, a Bellman update, and a planned trajectory.',
       github: 'https://github.com/shray028/autonomous-drone-rescue',
-      sourceNote: 'The full rescue study was completed collaboratively. The linked repository is a smaller runnable demonstration of its value-iteration planner.',
+      sourceNote: 'The linked repository is a smaller runnable demonstration of the full study\'s value-iteration planner.',
       tags: ['Python', 'Value Iteration', 'MDP', 'Path Planning', 'Matplotlib'],
       results: [{ value: '2,944', label: 'Modelled States' }, { value: '11', label: 'Value Iteration Sweeps' }, { value: '2', label: 'Rescue Targets' }],
       steps: [
@@ -2015,13 +2149,13 @@
       image: 'Projects/Multi-Armed-Bandit/overview.png',
       imageAlt: 'Conceptual bandit diagram with six uncertain reward arms, an explore or exploit decision loop, and cumulative reward curves for epsilon-greedy, UCB, and Thompson sampling.',
       github: 'https://github.com/shray028/applied-ai-systems/tree/main/multi_armed_bandits',
-      sourceNote: 'The synthetic allocation study was completed collaboratively. The linked repository contains a companion Gaussian-bandit experiment with Thompson sampling.',
+      sourceNote: 'The linked repository contains a companion Gaussian-bandit experiment with Thompson sampling.',
       tags: ['Python', 'Reinforcement Learning', 'ε-Greedy', 'UCB', 'Thompson Sampling'],
       results: [{ value: '1,000', label: 'Simulated Decisions' }, { value: '3', label: 'Policies Compared' }, { value: '503.5', label: 'ε-Greedy Utility in Study' }],
       steps: [
         { title: 'Synthetic Decision Environment', description: 'Created six options with hidden success probabilities and a repeatable stream of 1,000 simulated cases. The study scores each outcome with a severity-adjusted utility, so policies can be compared on the same sequence.', learnings: ['A controlled simulation exposes the cost of decisions made with incomplete information.', 'Fixed seeds and the same case stream make policy comparisons easier to interpret.'] },
         { title: 'Exploration Policies', description: 'Compared an early-commitment baseline, ε-greedy with 10% exploration, and UCB1. The companion code extends the investigation to ten Gaussian arms and adds Thompson sampling.', learnings: ['Committing after a small trial can lock onto a suboptimal option.', 'UCB uses an uncertainty bonus, while Thompson sampling draws from a posterior to choose what to try next.'] },
-        { title: 'Reward and Convergence Analysis', description: 'Tracked cumulative utility, the preferred option in 200-decision windows, a rolling best-option selection rate, and reward stability. In the submitted synthetic run, ε-greedy reached 503.5 utility, ahead of early commitment at 466.6 and UCB1 at 450.0.', learnings: ['The highest single-run reward is an observation about this simulation, not a universal ranking of algorithms.', 'Selection history explains why a policy earned its reward more clearly than the final total alone.'] },
+        { title: 'Reward and Convergence Analysis', description: 'Tracked cumulative utility, the preferred option in 200-decision windows, a rolling best-option selection rate, and reward stability. In the reported synthetic run, ε-greedy reached 503.5 utility, ahead of early commitment at 466.6 and UCB1 at 450.0.', learnings: ['The highest single-run reward is an observation about this simulation, not a universal ranking of algorithms.', 'Selection history explains why a policy earned its reward more clearly than the final total alone.'] },
         { title: 'Reusable Experiment Harness', description: 'The linked Python module runs hundreds of seeded Gaussian-bandit trials, updates action-value estimates incrementally, and plots mean cumulative reward for ε-greedy, UCB, and Thompson sampling.', learnings: ['Repeated runs help smooth out lucky or unlucky reward draws.', 'Incremental value updates avoid storing every previous observation.'] },
       ],
     },
@@ -2032,7 +2166,7 @@
       image: 'Projects/Robust-LunarLander/overview.png',
       imageAlt: 'Illustrated LunarLander descending toward a pad, a thruster command becoming no thrust, and side-by-side DQN and Double DQN network diagrams.',
       github: 'https://github.com/shray028/applied-ai-systems/tree/main/robust_lunarlander',
-      sourceNote: 'The four-run robustness study was completed collaboratively. The linked repository is a compact training demo of action failures and DQN variants.',
+      sourceNote: 'The linked repository is a compact training demo of action failures and DQN variants.',
       tags: ['Python', 'DQN', 'Double DQN', 'Gymnasium', 'Robustness'],
       results: [{ value: '15%', label: 'Thruster Misfire Rate' }, { value: '4', label: 'Training Setups' }, { value: '0.68', label: 'DDQN Landing Rate Under Failure' }],
       steps: [
@@ -2049,7 +2183,7 @@
       image: 'Projects/Transformer-News-Summarization/overview.png',
       imageAlt: 'Long news article passing through tokenization and Transformer encoder-decoder blocks into a short summary, with T5, BART, and PEGASUS comparison cards.',
       github: 'https://github.com/shray028/transformer-news-summarization',
-      sourceNote: 'The three-model evaluation was completed collaboratively. The linked repository is a lightweight inference CLI; the larger study used the DailyMail test set and additional evaluation code.',
+      sourceNote: 'The linked repository is a lightweight inference CLI; the larger study used the DailyMail test set and additional evaluation code.',
       tags: ['Python', 'Transformers', 'T5', 'BART', 'PEGASUS', 'NLP'],
       results: [{ value: '1,000', label: 'Held-Out Articles' }, { value: '3', label: 'Pretrained Models' }, { value: '30.556', label: 'BART ROUGE-L F1' }],
       steps: [
@@ -2593,6 +2727,8 @@
      PROJECT CARDS
      ---------------------------------------------------------- */
   const PROJECT_ORDER = [
+    'llm-continued-pretraining',
+    'airline-dataops-pipeline',
     'autosar-rag-chatbot', 'nlp-resume-classification', 'breast-cancer', 'bike-sharing',
     'stock-price-forecasting', 'cnn-image-classification', 'linear-vs-mlp',
     'drone-rescue-dp', 'multi-armed-bandit', 'robust-lunarlander-rl', 'transformer-news-summarization',
