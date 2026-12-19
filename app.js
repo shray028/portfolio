@@ -1625,6 +1625,74 @@
       ],
     },
     {
+      id: 'financial-document-search',
+      category: 'ml',
+      title: 'Financial Document Search Engine: Classical IR over 6,102 OCR\'d Report Pages',
+      summary: 'Built a search engine for financial and legal analysts over 163 company annual reports that came as page images with no text. I OCR\'d all 6,102 pages with a measured quality audit, built a label-verified golden set, implemented inverted and positional indexes with Boolean, phrase and proximity search, and tuned TF-IDF and BM25 through a 10-run ablation. Evaluated on 1,000 held-out questions; inside the right report, BM25 ranks the answer page first 62% of the time.',
+      image: 'Projects/Financial-Document-Search/overview.png',
+      imageAlt: 'Pipeline from annual-report page images through OCR, a golden set, inverted and positional indexes and BM25 ranking, with an example goodwill query and its top results.',
+      github: 'https://github.com/shray028/financial-document-search',
+      tags: ['Python', 'Information Retrieval', 'BM25', 'TF-IDF', 'Tesseract OCR', 'Evaluation'],
+      results: [
+        { value: '6,102', label: 'Pages OCR\'d & Indexed' },
+        { value: '0.548', label: 'Recall@10 (Held-Out)' },
+        { value: '0.752', label: 'MRR Within Report' },
+      ],
+      steps: [
+        {
+          title: 'OCR with a Measured Quality Audit',
+          description: 'The MMDocIR TAT-DQA pages are images with no text column, so I ran Tesseract 5 on every page (mean confidence 93.1). Quality was measured automatically on all pages: confidence, junk tokens, non-dictionary words, single letters, and fact recall, the share of TAT-DQA answer strings found on the labelled page.',
+          learnings: [
+            'Sampling flagged pages revealed four failure types (rotated tables, dot leaders, low contrast, picture regions), each with its own targeted fix.',
+            'Two fixes raised confidence while deleting real words. Measuring each fix only on the pages it touched exposed regressions the corpus averages hid.',
+            'Final result: fact recall 0.939 → 0.942 and flagged pages 470 → 324.',
+          ],
+        },
+        {
+          title: 'A Golden Set I Could Trust',
+          description: 'Cleaned the questions, verified every relevance label against the page using the TAT-DQA answer facts (650 off-by-one labels removed), split validation and test by report so no company appears in both, and sampled 500 validation and 1,000 test questions stratified by evidence and answer type, each tagged with 12 categories.',
+          learnings: [
+            'Scoring a system against a wrong label punishes it for being right, so label verification comes before any tuning.',
+            'A report-level split stops tuning from quietly learning a company\'s vocabulary.',
+          ],
+        },
+        {
+          title: 'Finance-Aware Preprocessing',
+          description: 'One preprocess() function for both pages and queries: numbers like 1,234,567 stay one token, U.S. becomes us, non-current becomes noncurrent, and % becomes percent. The vocabulary shrank from 134,506 raw whitespace tokens to 78,168 meaningful terms.',
+          learnings: [
+            'Stemming and lemmatisation both hurt on financial text: Porter cost 0.04 Recall@10 by merging terms like operating and operations.',
+            'Generic punctuation stripping breaks $4,668,000 into three tokens; keeping numbers whole matters in finance.',
+          ],
+        },
+        {
+          title: 'Indexes, Boolean, Phrase and Proximity Search',
+          description: 'Built a positional index (3.21× the size of the plain inverted index), Boolean AND/OR/NOT with brackets and wildcards, df-ordered merging with skip-style binary search, exact phrase search over an unstemmed index, and NEAR/k proximity queries for legal wording such as indemnif* NEAR/5 breach.',
+          learnings: [
+            'Processing the rarest term first cut merge work by 32–96% with identical results.',
+            'Positional checks removed 74% of false matches for "consolidated statements of cash flows".',
+            'Boolean search is feast or famine: AND of all words returned nothing for 22% of questions, OR returned a median of 5,850 pages.',
+          ],
+        },
+        {
+          title: 'Ranking, Tuning and a 10-Run Ablation',
+          description: 'Implemented TF-IDF in SMART notation (lnc.ltc beat ltc.ltc, nnc.ntc and scikit-learn\'s defaults) and BM25 as a sparse matrix product, checked against rank_bm25, so a 165-point k1 × b grid runs in seconds. Each ablation run changed one thing; validation Recall@10 rose from 0.492 to 0.596.',
+          learnings: [
+            'Automatically detecting question-template words ("change", "percentage") and dropping them from queries was one of the biggest single gains.',
+            'A small finance thesaurus (revenue/sales/turnover) did not help on these narrow questions, so it was kept out of the final system.',
+            'Tuned BM25 (k1 = 1.0, b = 1.0) reached Recall@10 0.548 and MRR 0.343 on the 1,000 test questions, ahead of TF-IDF (0.520, 0.308).',
+          ],
+        },
+        {
+          title: 'Failure Analysis and Roadmap',
+          description: 'Broke results down by the 12 question categories and ranked pages inside the correct report. Inside the right report, BM25 puts the answer first 61.9% of the time and in the top 5 for 92.9% (MRR 0.752 vs 0.104 random).',
+          learnings: [
+            'The hard part is finding the right company: questions never name it, and generic questions score MRR 0.231 vs 0.652 for specific ones.',
+            'This points directly to the next phases: dense retrieval, cross-encoder re-ranking and multimodal page embeddings.',
+          ],
+        },
+      ],
+    },
+    {
       id: 'airline-dataops-pipeline',
       category: 'ml',
       title: 'Cloud DataOps Pipeline with REST API Access (Prefect Cloud)',
@@ -2728,6 +2796,7 @@
      ---------------------------------------------------------- */
   const PROJECT_ORDER = [
     'llm-continued-pretraining',
+    'financial-document-search',
     'airline-dataops-pipeline',
     'autosar-rag-chatbot', 'nlp-resume-classification', 'breast-cancer', 'bike-sharing',
     'stock-price-forecasting', 'cnn-image-classification', 'linear-vs-mlp',
